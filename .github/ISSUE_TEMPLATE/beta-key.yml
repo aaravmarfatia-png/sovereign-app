@@ -1,0 +1,28 @@
+name: Free beta key
+description: Get a free Sovereign Pro license during the beta.
+title: "Beta key request"
+labels: ["beta-key"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Sovereign! Issues are **public**, so don't post your email or real name here.
+        You'll get the key in a reply, or a note on how to receive it privately.
+  - type: input
+    id: name
+    attributes:
+      label: Name to show in Settings → License (a nickname is fine)
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Your computer
+      options: [macOS (Apple Silicon), macOS (Intel), Windows, Linux]
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would you use first? (optional)
+      placeholder: SubKill, Life Vault, Focus Shield, Truth Lens…
