@@ -7,8 +7,8 @@ on:
     types: [opened]
 permissions:
   issues: write
-concurrency:
-  group: beta-key   # one at a time so the limit count is exact
+# No concurrency group: GitHub keeps only ONE pending run per group and cancels the rest,
+# which would silently drop requests during a burst. The limit may overshoot by a few; that's fine.
 jobs:
   issue:
     if: contains(github.event.issue.labels.*.name, 'beta-key')

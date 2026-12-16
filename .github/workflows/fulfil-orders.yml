@@ -20,7 +20,7 @@ jobs:
           git fetch origin state && git show origin/state:fulfilled.txt > fulfilled.txt || touch fulfilled.txt
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - run: npm install --no-save --no-audit --no-fund nodemailer@7
+      - run: npm install --no-save --no-audit --no-fund nodemailer@7.0.13   # exact pin: this job holds the signing key
       - run: node tools/fulfil-orders.mjs
         env:
           STATE_FILE: fulfilled.txt

@@ -59,7 +59,7 @@ function licenseKey(tier, name, orderId) {
 }
 
 const site = `https://github.com/${env.GITHUB_REPOSITORY || "aaravmarfatia-png/sovereign-app"}`
-let sent = 0
+let sent = 0, failed = 0
 for (const order of await paidOrders()) {
   const h = hash(order.id)
   if (done.has(h)) continue
@@ -69,6 +69,8 @@ for (const order of await paidOrders()) {
   const name = (order.customer?.name || order.billing_name || email.split("@")[0]).replace(/[^\p{L}\p{N} ._'-]/gu, "").slice(0, 60) || "Sovereign customer"
   const { key, id } = licenseKey(tier, name, order.id)
   const Tier = tier[0].toUpperCase() + tier.slice(1)
+  // One bad address must not block every order after it: log, skip, retry next run.
+  try {
   await mailer.sendMail({
     from: env.MAIL_FROM || env.SMTP_USER,
     to: email,
@@ -92,9 +94,15 @@ for (const order of await paidOrders()) {
       "Questions? Just reply to this email.",
     ].join("\n"),
   })
+  } catch (e) {
+    failed++
+    console.log(`FAILED order ${h.slice(0, 8)}: ${e.code ?? e.name}`) // no message: it may echo the address
+    continue
+  }
   appendFileSync(STATE, h + "\n")
   done.add(h)
   sent++
   console.log(`sent ${Tier} key ${id.slice(0, 8)} for order ${h.slice(0, 8)}`)
 }
-console.log(`done: ${sent} new key(s)`)
+console.log(`done: ${sent} new key(s), ${failed} failed`)
+if (failed) process.exit(1) // red run = you get GitHub's failure email
