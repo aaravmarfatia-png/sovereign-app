@@ -1,0 +1,28 @@
+# Free beta keys, fully automatic: someone files the "Free beta key" form → this signs a Pro key,
+# replies with it, labels the issue key-sent and closes it. One per GitHub account.
+# Stops by itself after BETA_KEY_LIMIT keys or after BETA_ENDS (repo Settings → Variables).
+name: beta-key
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+concurrency:
+  group: beta-key   # one at a time so the limit count is exact
+jobs:
+  issue:
+    if: contains(github.event.issue.labels.*.name, 'beta-key')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node tools/beta-key.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNING_KEY: ${{ secrets.SOVEREIGN_SIGNING_KEY }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          BETA_KEY_LIMIT: ${{ vars.BETA_KEY_LIMIT }}
+          BETA_ENDS: ${{ vars.BETA_ENDS }}

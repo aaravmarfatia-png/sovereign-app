@@ -1,0 +1,141 @@
+# Fully automatic releases. Every 3 hours (or on demand) this checks the private source repo for
+# its newest v* tag. If this repo has no release for it yet, it builds installers on every OS
+# and publishes them here as the latest release. The website's Download button always
+# points at releases/latest, so nothing else needs updating.
+#
+# Access to the private source is a READ-ONLY deploy key (secret SOURCE_DEPLOY_KEY).
+name: release
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Build this tag instead of the newest (e.g. v1.0.0)"
+        required: false
+permissions:
+  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  SOURCE: aaravmarfatia-png/sovereign
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.t.outputs.tag }}
+    steps:
+      - id: t
+        env:
+          DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          WANT: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          install -m 600 /dev/null ~/deploy_key && printf '%s\n' "$DEPLOY_KEY" > ~/deploy_key
+          export GIT_SSH_COMMAND="ssh -i $HOME/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          if [ -n "$WANT" ]; then tag="$WANT"; else
+            tag=$(git ls-remote --tags --refs "git@github.com:$SOURCE.git" 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -1)
+          fi
+          rm ~/deploy_key
+          if [ -z "$tag" ]; then echo "no tags yet"; exit 0; fi
+          if [ -z "$WANT" ] && gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag already released"; exit 0
+          fi
+          echo "building $tag"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [macos-latest, macos-15-intel, windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE }}
+          ref: ${{ needs.check.outputs.tag }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev patchelf pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Collect installers
+        shell: bash
+        run: |
+          mkdir -p out
+          for f in target/release/bundle/dmg/*.dmg target/release/bundle/nsis/*.exe target/release/bundle/msi/*.msi \
+                   target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb target/release/bundle/rpm/*.rpm; do
+            [ -f "$f" ] && cp "$f" out/
+          done
+          ls -la out; [ -n "$(ls out)" ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: out/*
+          if-no-files-found: error
+
+  extension:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE }}
+          ref: ${{ needs.check.outputs.tag }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sovereign/extension package
+      - run: mkdir out && cp apps/extension/build/chrome-mv3-prod.zip out/sovereign-extension.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: extension, path: out/*, if-no-files-found: error }
+
+  publish:
+    needs: [check, build, extension]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -eu
+          ls -la dist
+          cat > notes.md <<NOTES
+          **Free beta.** [Get a free Pro key](https://github.com/$GITHUB_REPOSITORY/issues/new?template=beta-key.yml). Builds aren't code-signed yet: see [how to open them](https://github.com/$GITHUB_REPOSITORY/blob/main/INSTALL.md).
+
+          | Your computer | Download |
+          |---|---|
+          | Mac (Apple Silicon: M1 and newer) | the \`aarch64.dmg\` |
+          | Mac (Intel) | the \`x64.dmg\` |
+          | Windows | the \`.exe\` installer (or \`.msi\`) |
+          | Linux | \`.AppImage\`, \`.deb\` or \`.rpm\` |
+          | Browser extension (Chrome, Edge, Brave) | \`sovereign-extension.zip\` |
+          NOTES
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "Sovereign $TAG" --notes-file notes.md --latest
+          fi
