@@ -33,7 +33,7 @@ for (let page = 1; ; page++) {
 }
 const today = new Date().toISOString().slice(0, 10)
 if ((ENDS && today > ENDS) || sent.length >= LIMIT) {
-  await reply("Thanks for your interest! The free beta is full, so keys aren't handed out here any more. Sovereign is still free to try for 14 days. Download it from the [latest release](../releases/latest).")
+  await reply(`Thanks for your interest! The free beta is full, so keys aren't handed out here any more. Sovereign is still free to try for 14 days. Download it from the [latest release](https://github.com/${GITHUB_REPOSITORY}/releases/latest).`)
   process.exit(0)
 }
 const mine = sent.find((i) => i.user?.login === AUTHOR)
@@ -60,10 +60,10 @@ await reply(
     key,
     "```",
     "",
-    "1. Install Sovereign from the [latest release](../releases/latest) ([help opening it](../blob/main/INSTALL.md)).",
+    `1. Install Sovereign from the [latest release](https://github.com/${GITHUB_REPOSITORY}/releases/latest) ([help opening it](https://github.com/${GITHUB_REPOSITORY}/blob/main/INSTALL.md)).`,
     "2. Open **Settings → License**, paste the key, press Activate.",
     "",
-    "Bugs or ideas? [Open an issue](../issues/new?template=bug.yml). It really helps.",
+    `Bugs or ideas? [Open an issue](https://github.com/${GITHUB_REPOSITORY}/issues/new?template=bug.yml). It really helps.`,
   ].join("\n"),
   [SENT],
 )

@@ -1,0 +1,47 @@
+# Paid orders → license key by email, automatically, every 15 minutes. Off until POLAR_TOKEN is set.
+name: fulfil-orders
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write   # to record fulfilled orders (hashed ids) on the `state` branch
+concurrency:
+  group: fulfil-orders
+  cancel-in-progress: false
+jobs:
+  fulfil:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load state branch
+        run: |
+          git fetch origin state && git show origin/state:fulfilled.txt > fulfilled.txt || touch fulfilled.txt
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-save --no-audit --no-fund nodemailer@7
+      - run: node tools/fulfil-orders.mjs
+        env:
+          STATE_FILE: fulfilled.txt
+          SIGNING_KEY: ${{ secrets.SOVEREIGN_SIGNING_KEY }}
+          POLAR_TOKEN: ${{ secrets.POLAR_TOKEN }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          POLAR_API: ${{ vars.POLAR_API }}
+          POLAR_PRODUCT_STARTER: ${{ vars.POLAR_PRODUCT_STARTER }}
+          POLAR_PRODUCT_PLUS: ${{ vars.POLAR_PRODUCT_PLUS }}
+          POLAR_PRODUCT_PRO: ${{ vars.POLAR_PRODUCT_PRO }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+      - name: Save state (even if a later order failed)
+        if: always()
+        run: |
+          [ -s fulfilled.txt ] || exit 0
+          cp fulfilled.txt /tmp/f.txt
+          git config user.name "sovereign-bot"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin state 2>/dev/null; then git checkout -B state origin/state; else git checkout --orphan state && git rm -rqf .; fi
+          cp /tmp/f.txt fulfilled.txt
+          git add fulfilled.txt
+          git diff --cached --quiet || { git commit -qm "fulfilled orders"; git push -q origin state; }
